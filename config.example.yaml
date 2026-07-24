@@ -42,3 +42,21 @@ email:
     - "you@gmail.com"
   # Gmail app-password file (one line), relative to the project root. Never commit it.
   secret_file: "secret.txt"
+
+ranking:
+  # When enabled, every new listing is scored 1–10 by the Claude API against the
+  # `criteria` below before the digest is sent, and the email is sorted best-first.
+  # Each listing also gets a short three-sentence reflection reviewing it.
+  enabled: false
+  # Free-text description of the traits you're looking for. Be specific — this is
+  # the yardstick the AI rates each property against.
+  criteria: |
+    A bright flat with plenty of natural light and a quiet street. Modern kitchen
+    and bathroom preferred. Good for remote work (space for a desk). Close to a
+    tube or Overground station. Outdoor space (balcony/garden) is a big plus.
+    Avoid basement flats and busy main roads.
+  # Claude model used for scoring. claude-opus-4-8 is the most capable default.
+  model: "claude-opus-4-8"
+  # Anthropic API key file (one line), relative to the project root. Never commit it.
+  # If omitted, the ANTHROPIC_API_KEY environment variable is used instead.
+  api_key_file: "anthropic_key.txt"

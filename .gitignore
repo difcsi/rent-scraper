@@ -8,6 +8,7 @@ dist/
 build/
 .env
 secret.txt
+anthropic_key.txt
 config.yaml
 .mypy_cache/
 .ruff_cache/

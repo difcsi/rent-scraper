@@ -9,7 +9,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
 
-from models import Listing
+from models import Listing, RankedListing
 
 # ── Hashing ───────────────────────────────────────────────────────────────────
 
@@ -64,26 +64,41 @@ def filter_new(
 # ── Email ─────────────────────────────────────────────────────────────────────
 
 
-def _text_card(i: int, lst: Listing) -> str:
+def _text_card(
+    i: int,
+    lst: Listing,
+    score: int | None = None,
+    reflection: str | None = None,
+) -> str:
     price = f"£{lst.price_pcm:,} pcm" if lst.price_pcm else "Price TBC"
     avail = str(lst.available_from) if lst.available_from else "?"
     deposit = f"£{lst.deposit:,}" if lst.deposit else "?"
     furnish = lst.furnish_type or "?"
     ctax = lst.council_tax or "?"
     beds = f"{lst.beds} bed" if lst.beds is not None else "?"
+    heading = f"{i}. {lst.address or 'Unknown'}"
+    if score is not None:
+        heading += f"   [score {score}/10]"
     lines = [
-        f"{i}. {lst.address or 'Unknown'}",
+        heading,
         f"   {price}  ·  {beds}  ·  {furnish}",
         f"   Available: {avail}  ·  Deposit: {deposit}  ·  Council tax: {ctax}",
         f"   {lst.url}",
     ]
+    if reflection:
+        lines.append(f"   Review: {reflection}")
     if lst.description:
         excerpt = lst.description[:200].replace("\n", " ")
         lines.append(f"   {excerpt}…")
     return "\n".join(lines)
 
 
-def _html_card(i: int, lst: Listing) -> str:
+def _html_card(
+    i: int,
+    lst: Listing,
+    score: int | None = None,
+    reflection: str | None = None,
+) -> str:
     price = f"£{lst.price_pcm:,} pcm" if lst.price_pcm else "Price TBC"
     avail = str(lst.available_from) if lst.available_from else "?"
     deposit = f"£{lst.deposit:,}" if lst.deposit else "?"
@@ -102,11 +117,26 @@ def _html_card(i: int, lst: Listing) -> str:
         f'<span style="{tag_style};background:#fff3cd;color:#856404">'
         f"{lst.source.capitalize()}</span>"
     )
+    score_badge = ""
+    reflection_html = ""
+    if score is not None:
+        # Green ≥7, amber 4–6, red below — a quick at-a-glance match indicator.
+        colour = "#1a7f37" if score >= 7 else "#9a6700" if score >= 4 else "#b42318"
+        score_badge = (
+            f'<span style="{tag_style};background:{colour};color:#fff">'
+            f"★ {score}/10</span>"
+        )
+    if reflection:
+        reflection_html = (
+            '<p style="color:#333;font-size:13px;margin:8px 0 0;font-style:italic">'
+            f"“{reflection}”</p>"
+        )
     return textwrap.dedent(f"""
         <div style="border:1px solid #e0e0e0;border-radius:8px;padding:16px 20px;
                     margin:0 0 16px;font-family:sans-serif;background:#fff">
           <div style="margin-bottom:6px">
             {source_badge}
+            {score_badge}
             <span style="font-size:18px;font-weight:700;color:#111">
               {lst.address or "Unknown address"}
             </span>
@@ -119,6 +149,7 @@ def _html_card(i: int, lst: Listing) -> str:
             &nbsp;&nbsp;💰 Deposit: <strong>{deposit}</strong>
             &nbsp;&nbsp;🏛 Council tax: {ctax}
           </div>
+          {reflection_html}
           {desc_html}
           <div style="margin-top:10px">
             <a href="{lst.url}" style="color:#1a56db;font-size:13px">View listing →</a>
@@ -127,8 +158,11 @@ def _html_card(i: int, lst: Listing) -> str:
     """).strip()
 
 
-def _build_html(listings: list[Listing], filters_summary: str) -> str:
-    cards = "\n".join(_html_card(i, lst) for i, lst in enumerate(listings, 1))
+def _build_html(listings: list[RankedListing], filters_summary: str) -> str:
+    cards = "\n".join(
+        _html_card(i, rl.listing, rl.score, rl.reflection)
+        for i, rl in enumerate(listings, 1)
+    )
     return textwrap.dedent(f"""
         <!DOCTYPE html>
         <html lang="en">
@@ -154,7 +188,7 @@ def _build_html(listings: list[Listing], filters_summary: str) -> str:
 
 
 def send_email(
-    listings: list[Listing],
+    listings: list[RankedListing],
     sender: str,
     password: str,
     recipients: list[str],
@@ -168,7 +202,10 @@ def send_email(
     msg["From"] = sender
     msg["To"] = ", ".join(recipients)
 
-    text_body = "\n\n".join(_text_card(i, lst) for i, lst in enumerate(listings, 1))
+    text_body = "\n\n".join(
+        _text_card(i, rl.listing, rl.score, rl.reflection)
+        for i, rl in enumerate(listings, 1)
+    )
     html_body = _build_html(listings, filters_summary)
 
     msg.attach(MIMEText(text_body, "plain", "utf-8"))

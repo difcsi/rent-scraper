@@ -6,12 +6,14 @@ import sys
 import time
 from datetime import datetime
 
+import anthropic
 import httpx
 from tqdm import tqdm
 
 import config
 import notifier
-from models import Listing
+import ranker
+from models import Listing, RankedListing
 from portals import rightmove
 
 _HEADERS: dict[str, str] = {
@@ -131,10 +133,13 @@ def main() -> None:
         print("Nothing new — no email sent.")
         return
 
-    print(f"Sending email to {config.EMAIL_RECIPIENTS} ({len(new_listings)} listings) …")
+    # ── Rank & rate against the user's criteria (optional) ────────────────────
+    ranked = _rank(new_listings)
+
+    print(f"Sending email to {config.EMAIL_RECIPIENTS} ({len(ranked)} listings) …")
     try:
         notifier.send_email(
-            listings=new_listings,
+            listings=ranked,
             sender=config.EMAIL_SENDER,
             password=password,
             recipients=config.EMAIL_RECIPIENTS,
@@ -144,6 +149,55 @@ def main() -> None:
     except Exception as exc:
         print(f"ERROR sending email: {exc}", file=sys.stderr)
         sys.exit(1)
+
+
+def _rank(listings: list[Listing]) -> list[RankedListing]:
+    """Score listings 1–10 against the configured criteria, best-first.
+
+    Falls back to the original order (unranked) when ranking is disabled,
+    unconfigured, or the API can't be reached.
+    """
+    if not config.RANKING_ENABLED:
+        return [RankedListing(listing=lst) for lst in listings]
+    if not config.RANKING_CRITERIA:
+        print("Ranking enabled but no criteria set — skipping rating.", file=sys.stderr)
+        return [RankedListing(listing=lst) for lst in listings]
+
+    api_key: str | None = None
+    if config.RANKING_API_KEY_FILE is not None:
+        if not config.RANKING_API_KEY_FILE.exists():
+            print(
+                f"Ranking API key file not found: {config.RANKING_API_KEY_FILE} "
+                "— skipping rating.",
+                file=sys.stderr,
+            )
+            return [RankedListing(listing=lst) for lst in listings]
+        api_key = config.RANKING_API_KEY_FILE.read_text(encoding="utf-8").strip()
+
+    print(f"Rating {len(listings)} listings with {config.RANKING_MODEL} …")
+    try:
+        client = (
+            anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
+        )
+        rank_bar = tqdm(
+            total=len(listings), desc="  Rating", unit="listing", disable=None, leave=False
+        )
+
+        def _tick(done: int, total: int) -> None:
+            rank_bar.update(1)
+
+        ranked = ranker.rank_listings(
+            client,
+            listings,
+            config.RANKING_CRITERIA,
+            model=config.RANKING_MODEL,
+            on_scored=_tick,
+        )
+        rank_bar.close()
+        return ranked
+    except Exception as exc:
+        print(f"Ranking failed ({exc}) — sending unranked.", file=sys.stderr)
+        return [RankedListing(listing=lst) for lst in listings]
 
 
 if __name__ == "__main__":

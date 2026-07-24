@@ -51,6 +51,7 @@ _rm = _cfg["rightmove"]
 _f = _cfg["filters"]
 _win = _f["available_from"]
 _email = _cfg["email"]
+_ranking = _cfg.get("ranking", {})
 
 # ── Search ────────────────────────────────────────────────────────────────────
 
@@ -80,6 +81,20 @@ EMAIL_SENDER: str = _email["sender"]
 EMAIL_RECIPIENTS: list[str] = list(_email["recipients"])
 # File containing the Gmail app-password (one line). Never commit this file.
 SECRET_FILE: Path = _ROOT / _email.get("secret_file", "secret.txt")
+
+# ── Ranking ─────────────────────────────────────────────────────────────────
+# Score each new listing 1–10 against a free-text description of what you want,
+# using the Claude API, and sort the email digest best-first.
+
+RANKING_ENABLED: bool = bool(_ranking.get("enabled", False))
+RANKING_CRITERIA: str = str(_ranking.get("criteria", "")).strip()
+RANKING_MODEL: str = str(_ranking.get("model", "claude-opus-4-8"))
+# File containing the Anthropic API key (one line). If omitted, the SDK falls
+# back to the ANTHROPIC_API_KEY environment variable. Never commit this file.
+_ranking_key_file = _ranking.get("api_key_file")
+RANKING_API_KEY_FILE: Path | None = (
+    _ROOT / _ranking_key_file if _ranking_key_file else None
+)
 
 # ── Snapshot ──────────────────────────────────────────────────────────────────
 

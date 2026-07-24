@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 import notifier
-from models import Listing
+from models import Listing, RankedListing
 
 
 def _listing(listing_id: str, price: int = 1800, source: str = "rightmove") -> Listing:
@@ -162,3 +162,38 @@ def test_text_card_contains_key_fields() -> None:
     assert "Studio, E1" in text
     assert "£1,500 pcm" in text
     assert "https://zoopla.co.uk/456" in text
+
+
+# ── ranking in cards ──────────────────────────────────────────────────────────
+
+
+def test_html_card_shows_score_and_reflection() -> None:
+    lst = _listing("1")
+    reflection = "Bright and quiet. Great transport. No garden."
+    html = notifier._html_card(1, lst, score=8, reflection=reflection)
+    assert "8/10" in html
+    assert reflection in html
+
+
+def test_html_card_without_score_has_no_badge() -> None:
+    html = notifier._html_card(1, _listing("1"))
+    assert "/10" not in html
+
+
+def test_text_card_shows_score_and_reflection() -> None:
+    reflection = "Decent. Bit dark. Fair price."
+    text = notifier._text_card(1, _listing("1"), score=6, reflection=reflection)
+    assert "score 6/10" in text
+    assert reflection in text
+
+
+def test_build_html_orders_and_labels_ranked_listings() -> None:
+    ranked = [
+        RankedListing(_listing("top"), score=9, reflection="Excellent match. Very bright. Ideal."),
+        RankedListing(_listing("low"), score=2, reflection="Poor fit. Too far. Dark."),
+    ]
+    html = notifier._build_html(ranked, "filters")
+    assert "9/10" in html
+    assert "2/10" in html
+    # First card rendered is the top-scored one.
+    assert html.index("Flat top") < html.index("Flat low")

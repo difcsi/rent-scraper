@@ -7,7 +7,7 @@ A personal rental-search agent that scrapes Rightmove (and optionally Zoopla) fo
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
 ![mypy](https://img.shields.io/badge/mypy-strict-2a6db2)
 ![ruff](https://img.shields.io/badge/lint-ruff-d7ff64)
-![tests](https://img.shields.io/badge/tests-85%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-100%20passing-brightgreen)
 ![license](https://img.shields.io/badge/license-PolyForm%20Noncommercial-lightgrey)
 
 ---
@@ -23,7 +23,8 @@ This tool filters on a **two-sided date window** (`earliest ≤ available_from �
 - **Scrapes Rightmove** for every listing matching your filters, paginating through the *entire* result set (not just page one)
 - **Filters precisely**: min/max beds, min/max price (pcm), radius, furnished-only, and excludes student/retirement/house-share listings
 - **Dedupes intelligently**: each listing is hashed by `source:listing_id`, so a price change or re-listing doesn't trigger a repeat email — and dedup state is automatically namespaced per (recipients, filters) combo, so tweaking your search starts a clean slate without manual cleanup
-- **Emails you a digest** — a nice HTML card per listing (price, beds, deposit, furnish type, council tax, description excerpt, link) plus a plain-text fallback
+- **Ranks & rates with AI** (optional): describe the traits you care about in plain English, and the [Claude API](https://www.anthropic.com/api) scores each new listing **1–10** with a three-sentence reflection reviewing it against your requirements — the digest is then sorted best-first
+- **Emails you a digest** — a nice HTML card per listing (price, beds, deposit, furnish type, council tax, description excerpt, link, and the AI score + review when ranking is on) plus a plain-text fallback
 - **Runs unattended** via a `launchd` agent (survives sleep/wake, unlike cron) — no dashboard, no server, just your Mac and your inbox
 
 ## 📬 What it looks like
@@ -39,8 +40,11 @@ flowchart LR
     C --> D{Seen hash\nbefore?}
     D -- new --> E[Add to digest]
     D -- known --> F[Skip]
-    E --> G[Email via Gmail SMTP]
+    E --> H[Rate 1–10 vs your\ncriteria via Claude API\nsort best-first]
+    H --> G[Email via Gmail SMTP]
 ```
+
+Ranking (step **H**) is optional — with `ranking.enabled: false` the digest goes straight to email in scrape order.
 
 Run once a day (07:00 by default) via a `launchd` LaunchAgent. Each run loads a snapshot of previously-seen listing hashes, scrapes fresh results, filters out anything already emailed, sends whatever's left, and saves the updated snapshot.
 
@@ -80,6 +84,10 @@ cp config.example.yaml config.yaml
 | `filters.available_from` | `earliest` / `latest` — the two-sided date window described above |
 | `filters.furnished_only` | Requires furnished; also excludes listings later confirmed unfurnished |
 | `email.sender` / `email.recipients` | Gmail address to send from / list of recipients |
+| `ranking.enabled` | Turn AI scoring on/off (default off) |
+| `ranking.criteria` | Free-text description of the traits you want — the yardstick each listing is scored against |
+| `ranking.model` | Claude model used for scoring (default `claude-opus-4-8`) |
+| `ranking.api_key_file` | File holding your Anthropic API key; falls back to the `ANTHROPIC_API_KEY` env var if omitted |
 
 Keep several searches side by side (e.g. `work.yaml`, `weekend.yaml`) and pick one per run:
 
@@ -94,6 +102,14 @@ echo "your-16-char-app-password" > secret.txt
 ```
 
 `secret.txt` is gitignored and read at runtime — it's never hardcoded or committed.
+
+**2b. (Optional) Enable AI ranking** — set `ranking.enabled: true` in `config.yaml`, write what you're looking for in `ranking.criteria`, then provide an [Anthropic API key](https://console.anthropic.com/):
+
+```bash
+echo "sk-ant-..." > anthropic_key.txt   # or export ANTHROPIC_API_KEY=sk-ant-...
+```
+
+`anthropic_key.txt` is gitignored. With ranking on, each new listing is scored 1–10 against your criteria (with a short written review) and the email is sorted best-first. Leave `ranking.enabled: false` to skip it entirely — no API key needed.
 
 **3. Try it manually:**
 
@@ -126,7 +142,8 @@ A `screen` session survives terminal/SSH disconnects but **not** a reboot or log
 config.example.yaml    template — copy to config.yaml (gitignored) and fill in your own values
 config.py              loads config.yaml into typed SearchFilters/DateWindow objects
 filters.py             SearchFilters / DateWindow dataclasses
-models.py              Listing dataclass
+models.py              Listing / RankedListing dataclasses
+ranker.py              AI scoring: rate each listing 1–10 + reflection via the Claude API
 notifier.py            hashing, dedup snapshot, HTML/text email rendering + send
 portals/
   rightmove.py         Rightmove search + detail scraping (httpx)
@@ -135,7 +152,7 @@ run.py                 cron entry point: scrape → dedup → email
 scraper.py             standalone Rightmove CLI → results.txt
 zoopla_scraper.py      standalone Zoopla CLI → zoopla_results.txt
 main.py                CLI dispatcher (urls / scrape / scrape-zoopla / scrape-all)
-tests/                 85 tests covering filters, parsers, dedup, snapshotting
+tests/                 100 tests covering filters, parsers, dedup, snapshotting, ranking
 ```
 
 ## ✅ Code quality
@@ -143,7 +160,7 @@ tests/                 85 tests covering filters, parsers, dedup, snapshotting
 ```bash
 uv run --group dev ruff check .    # lint
 uv run --group dev mypy .          # strict type checking
-uv run --group dev pytest -q       # 85 tests
+uv run --group dev pytest -q       # 100 tests
 ```
 
 ## ⚖️ Disclaimer
